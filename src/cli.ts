@@ -509,12 +509,13 @@ program
   .command("mkdir")
   .description("Create a folder (no-op if it already exists)")
   .argument("<path>", "Folder path to create")
-  .action(async (path: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (path: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.createFolder(path)
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
@@ -524,14 +525,15 @@ program
   .command("rmdir")
   .description("Recursively delete a folder and all its contents")
   .argument("<folder>", "Folder path or id to delete")
-  .action(async (folder: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (folder: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.deleteFolder(
         await resolveFolderId(api, folder),
       )
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
@@ -542,7 +544,8 @@ program
   .description("Copy a file to a new path")
   .argument("<file>", "File path or id to copy")
   .argument("<topath>", "Destination path")
-  .action(async (file: string, topath: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (file: string, topath: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.copyFile(
@@ -550,7 +553,7 @@ program
         topath,
       )
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
@@ -561,7 +564,8 @@ program
   .description("Move a file to a new path")
   .argument("<file>", "File path or id to move")
   .argument("<topath>", "Destination path")
-  .action(async (file: string, topath: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (file: string, topath: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.moveFile(
@@ -569,7 +573,7 @@ program
         topath,
       )
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
@@ -580,7 +584,8 @@ program
   .description("Rename a file")
   .argument("<file>", "File path or id to rename")
   .argument("<toname>", "New file name")
-  .action(async (file: string, toname: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (file: string, toname: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.renameFile(
@@ -588,7 +593,7 @@ program
         toname,
       )
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
@@ -598,12 +603,13 @@ program
   .command("delete-file")
   .description("Permanently delete a file")
   .argument("<file>", "File path or id to delete")
-  .action(async (file: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (file: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.deleteFile(await resolveFileId(api, file))
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
@@ -681,7 +687,8 @@ program
   .description("Revert a file to a previous revision")
   .argument("<file>", "File path or id")
   .argument("<revisionid>", "Revision ID to revert to")
-  .action(async (file: string, revisionid: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (file: string, revisionid: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.revertRevision(
@@ -689,7 +696,7 @@ program
         parseInt(revisionid, 10),
       )
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
@@ -774,7 +781,8 @@ program
     "<permissions>",
     "Permission bitmask (1=Create, 2=Modify, 4=Delete)",
   )
-  .action(async (folder: string, email: string, permissions: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (folder: string, email: string, permissions: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.shareFolder(
@@ -783,7 +791,7 @@ program
         parseInt(permissions, 10),
       )
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
@@ -793,12 +801,13 @@ program
   .command("accept-share")
   .description("Accept an incoming share request")
   .argument("<sharerequestid>", "Share request ID")
-  .action(async (sharerequestid: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (sharerequestid: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.acceptShare(parseInt(sharerequestid, 10))
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
@@ -808,12 +817,13 @@ program
   .command("decline-share")
   .description("Decline an incoming share request")
   .argument("<sharerequestid>", "Share request ID")
-  .action(async (sharerequestid: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (sharerequestid: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.declineShare(parseInt(sharerequestid, 10))
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
@@ -823,12 +833,13 @@ program
   .command("remove-share")
   .description("Remove an active share (see Share ID in `pcloud list-shares`)")
   .argument("<shareid>", "Share ID of the accepted share")
-  .action(async (shareid: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (shareid: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.removeShare(parseInt(shareid, 10))
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
@@ -907,12 +918,13 @@ program
   .command("delete-publink")
   .description("Delete a public link by its code")
   .argument("<code>", "Public link code")
-  .action(async (code: string) => {
+  .option("--json", "Output raw JSON")
+  .action(async (code: string, options: { json?: boolean }) => {
     try {
       const api = await getAuthenticatedAPI()
       const response = await api.deletePublink(code)
       assertSuccess(response.result, response.error)
-      ok("Done")
+      emit(options, response, () => ok("Done"))
     } catch (error) {
       handleError(error)
     }
