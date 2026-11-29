@@ -1,0 +1,78 @@
+---
+title: GUI parity and roadmap inventory
+description: An evidence-labelled comparison of the CLI with pCloud's web and desktop clients.
+---
+
+# GUI parity inventory
+
+Updated 2026-11-29. This is a **source-backed desk audit**, not a claim that
+every screen of the installed macOS app has been manually exercised. "Covered"
+means the capability is present in the CLI source on `main`, not that every
+interaction or entitlement has been tested against a live account.
+
+Status key: **Covered** = CLI entry point exists; **Partial** = only part of the
+official client experience is exposed; **Missing** = no identified equivalent;
+**Excluded** = deliberate safety boundary; **Verify** = needs GUI or daemon
+observation before a firm classification.
+
+| Capability in pCloud clients | CLI on `main` | Status | Gap or qualification |
+| --- | --- | --- | --- |
+| Browse files and folders | `pcloud`, `ls`, `stat` | Covered | Full-screen browser includes image previews |
+| Create, copy, move, rename and delete files/folders | `mkdir`, `rmdir`, `copy-file`, `move-file`, `rename-file`, `delete-file`, `upload`, `download` | Covered | No assertion about every GUI batch interaction |
+| Trash recovery | `list-trash`, `restore-trash` | Covered | Check destination and retention edge cases on a live account |
+| Individual file revisions | `list-revisions`, `revert-revision` | Covered | pCloud's official Revisions UI is web-only |
+| Account Rewind | `rewind` | Partial | CLI reconstructs a plan from history, trash and revisions; it does **not** call an official Rewind API |
+| Shared folders and invitations | `list-shares`, `share-folder`, `accept-share`, `decline-share`, `remove-share` | Partial | Permissions parity and invitation edge cases still need checking |
+| Public links | `publink-file`, `publink-folder`, `list-publinks`, `delete-publink` | Partial | Creation supports expiry; updating an existing link, passwords and link statistics need separate verification/implementation |
+| Account quota and plan | `whoami` | Partial | Basic usage exists; no dedicated statistics or link-traffic dashboard |
+| Local sync status and errors | `sync status`, `doctor` | Partial | Pair health and queues counts exist; not necessarily identical to every GUI sync/backup error |
+| Live transfer names, direction and progress | none on `main` | Missing | Draft PR #15 adds a task-queue snapshot and watch; direction/progress remain unverified |
+| Crypto mounted/unlocked **status** | none identified | Missing | Read-only inspection only; do not access key material |
+| Speed limits, cache and LAN Sync settings | `settings` and `settings ignore` cover other local settings | Partial | Official desktop settings include additional controls |
+| Sync / backup pairing | `sync add` scaffolds folder paths only | Excluded | Creating a daemon sync pair by editing SQLite is unsafe; see #5 and #6 |
+| Unlocking Crypto | none | Excluded | Passphrase and unlocked state belong to the client, not the local database |
+| Desktop virtual drive / OS integration | none | Verify | Different product surface; decide explicitly whether it belongs in a terminal CLI |
+| pCloud Docs editor | none | Verify | Web/desktop editing feature; decide whether to exclude rather than silently calling it a gap |
+
+## Implementation and verification queue
+
+1. **Live task queue** — draft PR #15 reads the daemon's `task` table with a
+   fixed column allowlist. To promote it from **task queue** to actual transfer
+   parity, observe a large upload and download and inspect `task`, `fstask`,
+   `fstaskupload`, `localfileupload`, `upload_tasks` and
+   `uptask_fileupload` while the daemon works. Do not guess numeric codes.
+2. **`--json` contract** — draft PR #16 adds JSON responses to twelve API
+   mutations. Still missing: other mutations, local settings, interactive
+   commands and a test that enumerates the full command tree.
+3. **Read-only Crypto status** — identify a reliable indicator that cannot
+   reveal passphrases, tokens or keys. No write or unlock operations.
+4. **Public-link parity** — verify the API's ability to edit expiry and expose
+   downloads, views and link traffic. Avoid presenting account-wide traffic
+   as per-link statistics.
+5. **Settings, backup and usage** — assess value and API/local-db safety before
+   implementing more controls.
+
+## Why the two exclusions are firm
+
+- **Sync-pair creation:** #5 and #6 recorded that inserting a seemingly valid
+  `syncfolder` row can produce a pair that never uploads. The daemon owns
+  the indexes and private state; leave pairing to the official app.
+- **Crypto unlock:** an unlocked state lives in the running client. The CLI
+  must not store or inject a passphrase, nor inspect key tables to infer it.
+
+## Source basis
+
+Official pCloud materials consulted on 2026-11-29:
+
+- [Drive versus Sync](https://help.pcloud.com/article/pcloud-drive-vs-pcloud-sync)
+- [File recovery, Revisions and Rewind](https://help.pcloud.com/article/file-recovery-and-history)
+- [Shared links](https://help.pcloud.com/article/shared-links)
+- [Shared-link traffic and statistics](https://help.pcloud.com/article/shared-link-traffic)
+- [Desktop settings overview](https://help.pcloud.com/article/pcloud-drive-settings-overview)
+- [Uploads interface](https://blog.pcloud.com/uploads-pcloud-drive/)
+- [Sync and backup troubleshooting](https://help.pcloud.com/article/troubleshooting-sync-back-up-and-upload-issues)
+- [pCloud Docs editor](https://help.pcloud.com/article/pcloud-docs-the-new-document-editor-in-pcloud)
+
+Repo evidence: `README.md`, `src/cli.ts`, `src/lib/sync.ts`,
+`src/lib/settings.ts` and issue #7. A final parity audit requires exercising
+the current web client and installed desktop client with a test account.
