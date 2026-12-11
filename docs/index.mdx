@@ -14,6 +14,9 @@ lets you bypass stored credentials entirely for CI and scripted contexts.
 
 - **Folder operations** — `ls`, `stat`, `mkdir`, `rmdir`, and file copy / move /
   rename / delete from the terminal.
+- **Upload from a URL** — `pcloud upload-url <url> <folder>` asks pCloud to
+  fetch an http(s) file straight into a folder, server-side. Add `--json` for
+  the new file's id and size.
 - **Trash recovery** — list deleted files and restore them by file ID.
 - **Rewind & revisions** — browse a file's version history and restore an earlier
   version to any destination.
