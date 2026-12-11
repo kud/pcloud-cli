@@ -46,6 +46,11 @@ import {
 import { checkAll } from "./lib/health.js"
 import { resolveFileId, resolveFolderId } from "./lib/refs.js"
 import {
+  nameFromUrl,
+  parseRemoteUrl,
+  uploadFromUrl,
+} from "./lib/remote-upload.js"
+import {
   PCLOUD_DB,
   applyClearTasks,
   applyPrune,
@@ -1869,6 +1874,41 @@ program
           console.log(
             `✓ ${local} → ${folder}/${name} (${formatBytes(contents.byteLength)})`,
           ),
+      )
+    } catch (error) {
+      handleError(error)
+    }
+  })
+
+program
+  .command("upload-url")
+  .description(
+    "Have pCloud fetch a file from a URL into a folder (server-side, nothing passes through this machine)",
+  )
+  .argument("<url>", "http(s) URL of the file to fetch")
+  .argument("<folder>", "Remote folder path or id (e.g. /Downloads)")
+  .option("--json", "Output raw JSON")
+  .action(async (rawUrl: string, folder: string, options) => {
+    try {
+      // Checked before authenticating, so a typo costs no network round-trip.
+      const url = parseRemoteUrl(rawUrl)
+
+      const api = await getAuthenticatedAPI()
+      const folderid = await resolveFolderId(api, folder)
+
+      // pCloud answers only once the whole file has landed, which for a large
+      // one is a long silence — so say what is happening before it starts.
+      if (!options.json)
+        note(`Fetching ${nameFromUrl(url)} from ${url.host} into ${folder}…`)
+
+      const { response, file } = await uploadFromUrl(api, rawUrl, folderid)
+      assertSuccess(response.result, response.error)
+
+      const target = `${folder.replace(/\/+$/, "")}/${file!.name}`
+      emit(options, { source: url.toString(), target, ...file }, () =>
+        ok(
+          `${url} → ${target}${file?.size === undefined ? "" : ` (${formatBytes(file.size)})`}`,
+        ),
       )
     } catch (error) {
       handleError(error)
