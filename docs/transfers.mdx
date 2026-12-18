@@ -1,0 +1,43 @@
+---
+title: Transfers and the local task queue
+description: Inspect queued pCloud Drive operations without altering the daemon's database.
+---
+
+# Transfers and the local task queue
+
+The desktop daemon records work in its local SQLite database. The CLI can show
+a **read-only snapshot of that task queue** without logging into the pCloud API.
+
+```bash
+pcloud transfers
+pcloud transfers --watch
+pcloud transfers --json
+pcloud transfers --watch --json
+```
+
+- `transfers` displays operation names, their queue state and the associated
+  local sync folder where known.
+- `--watch` captures a new snapshot every **5 seconds** until Ctrl-C. This
+  copies the database on each refresh, so it is intentionally conservative.
+  `--interval 10` slows it down; values below 2 seconds are rejected.
+- `--db /path/to/data.db` reads a separate database, including a fixture.
+- `--json` returns `{ capturedAt, tasks }`. With `--watch --json`, each
+  line is a **separate JSON object** (NDJSON), suitable for a log pipeline.
+
+## Scope and current limitations
+
+The database's `task` table can contain work other than file transfers. The
+CLI therefore labels this a **task queue**, not a guaranteed list of uploads
+and downloads. Its raw `type` and `inprogress` codes are exposed in JSON,
+but the direction and byte progress are **not inferred**.
+
+A real-world trace is still required: start a large upload and download with
+the pCloud Drive client, record which rows change in `task`, `fstask`,
+`fstaskupload`, `localfileupload`, `upload_tasks` and
+`uptask_fileupload`, then map observed operation codes to directions and
+progress. Do not assign meaning to those codes based on names alone.
+
+The refresh path uses the existing full-database `snapshot()`, which preserves
+the stable reads needed by sync health checks. Faster WAL-only reads and an Ink
+tab can follow after measurements on a running daemon. The command never
+modifies the local database and never selects credential or Crypto columns.
