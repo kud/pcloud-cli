@@ -3,13 +3,13 @@
   "version": "1.2.5",
   "description": "CLI tool for pCloud file operations — list, restore from trash and rewind",
   "homepage": "https://kud.io/projects/pcloud-cli",
-  "main": "dist/cli.js",
+  "main": "dist/bin.js",
   "bin": {
-    "pcloud": "./dist/cli.js"
+    "pcloud": "./dist/bin.js"
   },
   "scripts": {
     "build": "npm run clean && tsc",
-    "start": "node dist/cli.js",
+    "start": "node dist/bin.js",
     "dev": "tsx src/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
@@ -28,20 +28,20 @@
   },
   "type": "module",
   "devDependencies": {
-    "@types/node": "25.6.0",
-    "@types/react": "19.2.14",
-    "tsx": "4.21.0",
-    "typescript": "6.0.3",
-    "vitest": "4.1.10"
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "tsx": "4.23.16",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   },
   "dependencies": {
-    "@kud/ink-ui": "0.10.1",
-    "@kud/pcloud": "1.2.0",
+    "@kud/ink-ui": "0.48.0",
+    "@kud/pcloud": "1.2.1",
     "@kud/pcloud-ink": "2.0.8",
-    "commander": "14.0.3",
-    "dotenv": "17.4.2",
-    "ink": "7.0.1",
-    "react": "19.2.5"
+    "commander": "15.1.0",
+    "dotenv": "18.0.10",
+    "ink": "8.0.0",
+    "react": "19.3.1"
   },
   "files": [
     "dist",
