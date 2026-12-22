@@ -22,9 +22,8 @@ lets you bypass stored credentials entirely for CI and scripted contexts.
   bogus permissions error.
 - **Sync folder scaffolding** — `sync add` makes the folder on both sides and
   tells you the two paths to pair, so only the pairing itself stays in the app.
-- **Machine-readable everywhere** — every command renders for humans by
-  default and emits JSON under `--json`, mutations included — see JSON output
-  below.
+- **Machine-readable** — commands render for humans by default and emit JSON
+  under `--json`, mutations included — see JSON output below.
 - **Two ways to log in** — email and password by default (no setup, full API
   access), or browser-based OAuth 2.0 if you would rather the CLI never handled
   your password. Tokens are stored at `~/.config/pcloud/tokens.json` (mode
@@ -66,9 +65,9 @@ and you want to be told what.
 ## 🧾 JSON output
 
 `--json` is a contract rather than a per-command feature: a script may pass it
-to any non-interactive command without first checking whether that command
-supports it. A test walks the whole command tree, so a new command cannot ship
-without the flag.
+to any non-interactive command, bar the few listed at the end of this section,
+without first checking whether that command supports it. A test walks the whole
+command tree, so a new command cannot ship without the flag.
 
 - **Where it goes.** The flag follows the command it applies to —
   `pcloud ls /Docs --json`, not `pcloud --json ls`.

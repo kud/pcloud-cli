@@ -2347,11 +2347,11 @@ ignoreWriteOptions(
   }
 })
 
-// True only when this file is the process entry point — `pcloud`, `node
-// dist/cli.js` or `tsx src/cli.ts` — and false when a test imports it to walk
-// the command tree. realpath because the installed binary is a symlink into
-// node_modules, and argv[1] carries the link rather than its target.
-const isEntryPoint = (): boolean => {
+// True only when this file is itself the script being run (`tsx src/cli.ts`,
+// `node dist/cli.js`). The installed `pcloud` goes through bin.ts, which calls
+// run() instead. Importing this file defines the commands and runs nothing, so
+// a test can walk the command tree.
+const isRunDirectly = (): boolean => {
   const entry = process.argv[1]
   if (!entry) return false
   try {
@@ -2395,13 +2395,15 @@ const invokedBare =
       process.argv[i - 1] !== "--screen",
   ).length <= 2
 
-if (!isEntryPoint()) {
-  // Imported, not run: define the commands and stop.
-} else if (invokedBare) {
-  // No credential needed in mock mode — that is most of the point.
-  if (!mock) requireStoredAuth()
-  const { startBrowse } = await import("./browse.js")
-  await startBrowse(mock, screen)
-} else {
-  program.parse()
+export const run = async (): Promise<void> => {
+  if (invokedBare) {
+    // No credential needed in mock mode — that is most of the point.
+    if (!mock) requireStoredAuth()
+    const { startBrowse } = await import("./browse.js")
+    await startBrowse(mock, screen)
+  } else {
+    program.parse()
+  }
 }
+
+if (isRunDirectly()) await run()
