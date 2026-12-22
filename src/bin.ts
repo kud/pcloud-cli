@@ -3,4 +3,5 @@
 // The app is imported dynamically so this assignment precedes ink/react.
 process.env.NODE_ENV ??= "production"
 
-await import("./cli.js")
+const { run } = await import("./cli.js")
+await run()
