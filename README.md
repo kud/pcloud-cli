@@ -19,6 +19,7 @@
 - **Rewind** — undo a period rather than a file. `pcloud rewind --to "2026-07-30 20:30"` lists every restore and revert it would perform and does nothing until you add `--apply`. pCloud's own Rewind has no public API; this reconstructs it from the change log, the trash and per-file revisions.
 - **Two ways to log in** — email and password by default, needing no setup and reaching the whole API; or `--oauth` for a browser flow that never handles your password.
 - **Files, by path** — list, stat, copy, move, rename, upload, download and delete. Every command takes a path or an id, so nothing needs looking up first.
+- **Upload from a URL** — `pcloud upload-url <url> <folder>` has pCloud fetch the file itself, server-side, so a large download never passes through your machine.
 - **Revision history** — inspect every saved revision of a file and revert to any earlier version.
 - **Trash and shares** — list and restore deletions; see what you have shared out and what has been shared with you, and revoke either.
 - **Public links** — create, list and delete them, with optional expiry and download caps.
@@ -93,6 +94,10 @@ $ pcloud list-revisions /Photos/cover.jpg
 
 $ pcloud revert-revision /Photos/cover.jpg 91234
 ✓ Done
+
+$ pcloud upload-url https://example.com/report.pdf /Documents
+  Fetching report.pdf from example.com into /Documents…
+✓ https://example.com/report.pdf → /Documents/report.pdf (1.2 MB)
 ```
 
 Undo a period rather than a file — a dry run first, always:
