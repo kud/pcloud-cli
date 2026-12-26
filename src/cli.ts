@@ -10,7 +10,6 @@ import { homedir } from "os"
 import { basename, join } from "path"
 import readline from "readline"
 import { Writable } from "stream"
-import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "url"
 import { Command } from "commander"
 import dotenv from "dotenv"
@@ -72,7 +71,14 @@ import {
   verdicts,
   type SyncPair,
 } from "./lib/sync.js"
-import { readTransferTasks } from "./lib/transfers.js"
+import {
+  MAX_INTERVAL,
+  MIN_INTERVAL,
+  captureTasks,
+  formatCapture,
+  parseInterval,
+  runCaptures,
+} from "./lib/transfers.js"
 import {
   READABLE_SETTINGS,
   assertWritable,
@@ -1586,91 +1592,47 @@ const describeDaemon = (
   }
 }
 
-// A snapshot of the daemon task queue, not a guessed upload/download progress bar.
-// pCloud does not document the task type codes; keep them visible for a real
-// transfer trace before deciding which ones represent uploads and downloads.
-program
-  .command("transfers")
-  .description("Inspect the local daemon task queue (read-only)")
-  .option("--db <path>", "Read a different local database", PCLOUD_DB)
-  .option("--watch", "Refresh the snapshot until Ctrl-C")
-  .option("--interval <seconds>", "Seconds between full snapshots (minimum 2)", "5")
-  .option("--json", "Output JSON (newline-delimited snapshots with --watch)")
-  .action(async (options: {
-    db: string
-    watch?: boolean
-    interval: string
-    json?: boolean
-  }) => {
-    try {
-      const interval = Number(options.interval)
-      if (!Number.isFinite(interval) || interval < 2) {
-        throw new Error("--interval must be at least 2 seconds")
-      }
-
-      const show = (): void => {
-        const snap = snapshot(options.db)
-        const tasks = (() => {
-          try {
-            return readTransferTasks(snap.db)
-          } finally {
-            snap.close()
-          }
-        })()
-        const capturedAt = new Date().toISOString()
-
-        if (options.json) {
-          const data = { capturedAt, tasks }
-          console.log(JSON.stringify(data, null, options.watch ? 0 : 2))
-          return
-        }
-
-        if (options.watch && process.stdout.isTTY) {
-          process.stdout.write("\x1b[2J\x1b[H")
-        }
-        console.log("pCloud Drive task queue  " + capturedAt)
-        if (tasks.length === 0) {
-          console.log("No queued tasks.\n")
-          return
-        }
-
-        for (const task of tasks) {
-          const state = task.inprogress > 0 ? "in progress" : "queued"
-          const name = task.name ?? "(unnamed operation)"
-          const pair = task.syncid === null ? "no pair" : "pair #" + task.syncid
-          console.log("  " + state + "  " + name + "  [" + pair + "]")
-          if (task.localpath) console.log("    " + task.localpath)
-        }
-        console.log("\nTask type codes and direction are unverified; this is not a byte progress meter.\n")
-      }
-
-      if (!options.watch) {
-        show()
-        return
-      }
-
-      // A full database snapshot is copied for every refresh to avoid weakening
-      // the consistent reads required by sync health checks. Start conservatively
-      // at 5s; measure on a real daemon before adding a faster live reader.
-      const controller = new AbortController()
-      const stop = (): void => controller.abort()
-      process.once("SIGINT", stop)
+// The daemon's task queue, not a guessed upload/download progress bar: the type
+// and inprogress codes are unverified, so they are shown raw. See
+// docs/transfers.mdx for what a real transfer trace still has to establish.
+jsonOption(
+  program
+    .command("transfers")
+    .description("Show the local daemon's task queue (read-only)")
+    .option("--db <path>", "Read a different database file", PCLOUD_DB)
+    .option("--watch", "Refresh until Ctrl-C (one JSON line each with --json)")
+    .option(
+      "--interval <seconds>",
+      `Pause between --watch refreshes, ${MIN_INTERVAL} to ${MAX_INTERVAL}`,
+      "5",
+    )
+    .action(async (options) => {
       try {
-        while (!controller.signal.aborted) {
-          show()
-          try {
-            await delay(interval * 1000, undefined, { signal: controller.signal })
-          } catch (error) {
-            if (!controller.signal.aborted) throw error
+        const interval = parseInterval(options.interval)
+
+        const show = (): void => {
+          const data = captureTasks(options.db)
+          const render = (): void => {
+            if (options.watch && process.stdout.isTTY) {
+              process.stdout.write("\x1b[2J\x1b[H")
+            }
+            console.log(formatCapture(data).join("\n"))
+          }
+
+          // One line per snapshot under --watch, so the stream stays parseable.
+          if (options.watch && options.json) {
+            console.log(JSON.stringify(data))
+          } else {
+            emit(options, data, render)
           }
         }
-      } finally {
-        process.removeListener("SIGINT", stop)
+
+        await runCaptures(show, options.watch ? interval : null)
+      } catch (error) {
+        handleError(error)
       }
-    } catch (error) {
-      handleError(error)
-    }
-  })
+    }),
+)
 
 const sync = program
   .command("sync")
