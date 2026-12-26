@@ -72,6 +72,14 @@ import {
   type SyncPair,
 } from "./lib/sync.js"
 import {
+  MAX_INTERVAL,
+  MIN_INTERVAL,
+  captureTasks,
+  formatCapture,
+  parseInterval,
+  runCaptures,
+} from "./lib/transfers.js"
+import {
   READABLE_SETTINGS,
   assertWritable,
   formatList,
@@ -1583,6 +1591,48 @@ const describeDaemon = (
     snap.close()
   }
 }
+
+// The daemon's task queue, not a guessed upload/download progress bar: the type
+// and inprogress codes are unverified, so they are shown raw. See
+// docs/transfers.mdx for what a real transfer trace still has to establish.
+jsonOption(
+  program
+    .command("transfers")
+    .description("Show the local daemon's task queue (read-only)")
+    .option("--db <path>", "Read a different database file", PCLOUD_DB)
+    .option("--watch", "Refresh until Ctrl-C (one JSON line each with --json)")
+    .option(
+      "--interval <seconds>",
+      `Pause between --watch refreshes, ${MIN_INTERVAL} to ${MAX_INTERVAL}`,
+      "5",
+    )
+    .action(async (options) => {
+      try {
+        const interval = parseInterval(options.interval)
+
+        const show = (): void => {
+          const data = captureTasks(options.db)
+          const render = (): void => {
+            if (options.watch && process.stdout.isTTY) {
+              process.stdout.write("\x1b[2J\x1b[H")
+            }
+            console.log(formatCapture(data).join("\n"))
+          }
+
+          // One line per snapshot under --watch, so the stream stays parseable.
+          if (options.watch && options.json) {
+            console.log(JSON.stringify(data))
+          } else {
+            emit(options, data, render)
+          }
+        }
+
+        await runCaptures(show, options.watch ? interval : null)
+      } catch (error) {
+        handleError(error)
+      }
+    }),
+)
 
 const sync = program
   .command("sync")

@@ -43,29 +43,42 @@ export const snapshot = (dbPath: string = PCLOUD_DB): Snapshot => {
   }
 
   const dir = mkdtempSync(join(tmpdir(), "pcloud-cli-"))
-  const copy = join(dir, "data.db")
-  copyFileSync(dbPath, copy)
+  const discard = (): void => rmSync(dir, { recursive: true, force: true })
 
-  const hadWal = WAL_SUFFIXES.reduce((seen, suffix) => {
-    if (!existsSync(dbPath + suffix)) return seen
-    copyFileSync(dbPath + suffix, copy + suffix)
-    return true
-  }, false)
+  // The copy carries the account's auth token and crypto rows, so it must not
+  // outlive a failure here: the -wal can vanish between the check and the copy.
+  try {
+    const copy = join(dir, "data.db")
+    copyFileSync(dbPath, copy)
 
-  // Opened writable on purpose: SQLite replays the copied -wal into the copy on
-  // first access, which is what makes the snapshot reflect committed state. A
-  // read-only handle would refuse that recovery and read the pre-WAL pages.
-  const db = new DatabaseSync(copy, OPEN)
+    const hadWal = WAL_SUFFIXES.reduce((seen, suffix) => {
+      if (!existsSync(dbPath + suffix)) return seen
+      copyFileSync(dbPath + suffix, copy + suffix)
+      return true
+    }, false)
 
-  return {
-    db,
-    source: dbPath,
-    bytes: statSync(dbPath).size,
-    hadWal,
-    close: () => {
-      db.close()
-      rmSync(dir, { recursive: true, force: true })
-    },
+    // Opened writable on purpose: SQLite replays the copied -wal into the copy
+    // on first access, which is what makes the snapshot reflect committed
+    // state. A read-only handle would refuse that recovery and read the pre-WAL
+    // pages.
+    const db = new DatabaseSync(copy, OPEN)
+
+    return {
+      db,
+      source: dbPath,
+      bytes: statSync(dbPath).size,
+      hadWal,
+      close: () => {
+        try {
+          db.close()
+        } finally {
+          discard()
+        }
+      },
+    }
+  } catch (error) {
+    discard()
+    throw error
   }
 }
 
