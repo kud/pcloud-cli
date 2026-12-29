@@ -64,7 +64,8 @@ import {
   quitDaemon,
   startDaemon,
   readPairs,
-  snapshot,
+  type Snapshot,
+  withSnapshot,
   strandedTasks,
   tableCounts,
   unlistedTables,
@@ -84,7 +85,7 @@ import {
   assertWritable,
   formatList,
   parseList,
-  readSettings,
+  loadSettings,
   sameSet,
   writeSettings,
 } from "./lib/settings.js"
@@ -1387,10 +1388,7 @@ const renderPairs = (pairs: SyncPair[]): void => {
   })
 }
 
-const renderPairDetail = (
-  db: ReturnType<typeof snapshot>["db"],
-  pair: SyncPair,
-): void => {
+const renderPairDetail = (db: Snapshot["db"], pair: SyncPair): void => {
   console.log(`\nSync pair #${pair.id}\n`)
   console.log(`  Local     ${shortenHome(pair.localpath)}`)
   console.log(`  Remote    ${pair.remotepath ?? REMOTE_NONE}`)
@@ -1418,7 +1416,7 @@ const renderPairDetail = (
   console.log()
 }
 
-const renderDebug = (snap: ReturnType<typeof snapshot>): void => {
+const renderDebug = (snap: Snapshot): void => {
   console.log(
     "\npCloud Drive   " + (daemonRunning() ? "running" : "not running"),
   )
@@ -1499,28 +1497,29 @@ const withDaemonStopped = async <T>(
   }
 }
 
-const localProblems = (dbPath: string): { detail: string; fix?: string }[] => {
+const localProblems = async (
+  dbPath: string,
+): Promise<{ detail: string; fix?: string }[]> => {
   if (!existsSync(dbPath)) return []
-  const snap = snapshot(dbPath)
-  try {
-    return readPairs(snap.db)
-      .filter((pair) => pair.issues.length > 0)
-      .map((pair) => ({
-        // Terse on purpose: the Sync section below prints the path, the remote
-        // and every issue in full. A verdict that repeats all of it truncates,
-        // and a truncated verdict is worse than a short one.
-        detail: `pair #${pair.id} · ${pair.issues.map((issue) => issue.kind).join(", ")}`,
-        fix: pair.issues.some((issue) => issue.kind === "orphaned")
-          ? `pcloud sync prune ${pair.id}`
-          : pair.issues.some((issue) => issue.kind === "stuck")
-            ? `pcloud sync clear-tasks ${pair.id}`
-            : undefined,
-      }))
-  } catch {
-    return []
-  } finally {
-    snap.close()
-  }
+  return withSnapshot(dbPath, (snap) => {
+    try {
+      return readPairs(snap.db)
+        .filter((pair) => pair.issues.length > 0)
+        .map((pair) => ({
+          // Terse on purpose: the Sync section below prints the path, the remote
+          // and every issue in full. A verdict that repeats all of it truncates,
+          // and a truncated verdict is worse than a short one.
+          detail: `pair #${pair.id} · ${pair.issues.map((issue) => issue.kind).join(", ")}`,
+          fix: pair.issues.some((issue) => issue.kind === "orphaned")
+            ? `pcloud sync prune ${pair.id}`
+            : pair.issues.some((issue) => issue.kind === "stuck")
+              ? `pcloud sync clear-tasks ${pair.id}`
+              : undefined,
+        }))
+    } catch {
+      return []
+    }
+  })
 }
 
 // The detail section, printed under a verdict that has already named the fault
@@ -1531,9 +1530,9 @@ const localProblems = (dbPath: string): { detail: string; fix?: string }[] => {
 // column in one place. The section carries only evidence: the verdict above it
 // has already named the fault and its remedy, and repeating either would make
 // you read the same sentence twice to learn nothing new.
-const describeDaemon = (
+const describeDaemon = async (
   dbPath: string,
-): { summary: string; section: DoctorSection } => {
+): Promise<{ summary: string; section: DoctorSection }> => {
   const empty = { title: "Sync", lines: [] as DoctorLine[] }
   if (!existsSync(dbPath))
     return {
@@ -1541,8 +1540,7 @@ const describeDaemon = (
       section: empty,
     }
 
-  const snap = snapshot(dbPath)
-  try {
+  return withSnapshot(dbPath, (snap) => {
     const pairs = readPairs(snap.db)
     const broken = pairs.filter((pair) => pair.issues.length > 0)
     const summary = `${pairs.length} pair${pairs.length === 1 ? "" : "s"} · daemon ${daemonRunning() ? "running" : "not running"}`
@@ -1587,9 +1585,7 @@ const describeDaemon = (
         ? "Sync"
         : `Sync — ${broken.length} pair${broken.length === 1 ? "" : "s"} need attention`
     return { summary, section: { title, lines } }
-  } finally {
-    snap.close()
-  }
+  })
 }
 
 // The daemon's task queue, not a guessed upload/download progress bar: the type
@@ -1645,10 +1641,9 @@ sync
   .option("--json", "Output raw JSON")
   .option("--debug", "Show daemon state, table counts and schema anomalies")
   .option("--db <path>", "Read a different database file", PCLOUD_DB)
-  .action((id: string | undefined, options) => {
+  .action(async (id: string | undefined, options) => {
     try {
-      const snap = snapshot(options.db)
-      try {
+      await withSnapshot(options.db, (snap) => {
         if (options.debug && !id) {
           renderDebug(snap)
           return
@@ -1673,7 +1668,9 @@ sync
           const pair = pairs.find((p) => p.id === parseInt(id, 10))
           if (!pair) {
             console.error(`Error: no sync pair with id ${id}`)
-            process.exit(1)
+            // Not process.exit, which would leave before the copy is removed.
+            process.exitCode = 1
+            return
           }
           renderPairDetail(snap.db, pair)
           return
@@ -1686,9 +1683,7 @@ sync
           `Database       ${shortenHome(snap.source)} · ${formatBytes(snap.bytes)}\n`,
         )
         renderPairs(pairs)
-      } finally {
-        snap.close()
-      }
+      })
     } catch (error) {
       handleError(error)
     }
@@ -1704,14 +1699,9 @@ sync
   .action(async (id: string, options) => {
     try {
       const syncid = parseInt(id, 10)
-      const snap = snapshot(options.db)
-      const plan = (() => {
-        try {
-          return planPrune(snap.db, syncid)
-        } finally {
-          snap.close()
-        }
-      })()
+      const plan = await withSnapshot(options.db, ({ db }) =>
+        planPrune(db, syncid),
+      )
 
       console.log(`\nSync pair #${syncid}`)
       console.log(`  Local     ${shortenHome(plan.pair.localpath)}`)
@@ -1768,14 +1758,10 @@ sync
   .option("--db <path>", "Operate on a different database file", PCLOUD_DB)
   .action(async (name: string, options) => {
     try {
-      const snap = snapshot(options.db)
-      const { inferred, pairs } = (() => {
-        try {
-          return { inferred: syncRoot(snap.db), pairs: readPairs(snap.db) }
-        } finally {
-          snap.close()
-        }
-      })()
+      const { inferred, pairs } = await withSnapshot(options.db, ({ db }) => ({
+        inferred: syncRoot(db),
+        pairs: readPairs(db),
+      }))
 
       // Four rungs, most specific first. Inference covers the Dropbox-shaped
       // setup where every pair sits under one folder; it abstains rather than
@@ -1856,14 +1842,9 @@ sync
   .action(async (id: string, options) => {
     try {
       const syncid = parseInt(id, 10)
-      const snap = snapshot(options.db)
-      const plan = (() => {
-        try {
-          return planClearTasks(snap.db, syncid)
-        } finally {
-          snap.close()
-        }
-      })()
+      const plan = await withSnapshot(options.db, ({ db }) =>
+        planClearTasks(db, syncid),
+      )
 
       heading(`Sync pair #${syncid}`)
       fields([
@@ -2025,7 +2006,8 @@ program
       // exactly the kind of fault someone hits before getting round to logging
       // in — so it still runs, and only the remote half is given up on.
       if (!auth) {
-        const daemon = describeDaemon(options.db)
+        const daemon = await describeDaemon(options.db)
+        const unauthenticated = await localProblems(options.db)
         renderDoctor({
           faults: [
             {
@@ -2033,7 +2015,7 @@ program
               detail: "not authenticated",
               fix: "pcloud login",
             },
-            ...localProblems(options.db).map((fault) => ({
+            ...unauthenticated.map((fault) => ({
               area: "Sync",
               detail: fault.detail,
               fix: fault.fix,
@@ -2059,7 +2041,7 @@ program
       const absent = results.filter((r) => r.health === "missing" && r.expected)
       const reachable = results.filter((r) => r.health === "ok")
 
-      const localFaults = localProblems(options.db)
+      const localFaults = await localProblems(options.db)
 
       // The verdict leads. Reading thirty green ticks to discover one stuck
       // sync pair at the bottom is the wrong way round: what is wrong should be
@@ -2099,7 +2081,7 @@ program
           : []),
       ]
 
-      const daemon = describeDaemon(options.db)
+      const daemon = await describeDaemon(options.db)
 
       // Detail below the verdict, and only what is worth reading — the passing
       // endpoints are a count unless you ask for them by name.
@@ -2188,9 +2170,9 @@ const settings = program
   .command("settings")
   .description("Show pCloud Drive's local client settings")
   .option("--json", "Output raw JSON")
-  .action((options) => {
+  .action(async (options) => {
     try {
-      const values = readSettings()
+      const values = await loadSettings()
       if (options.json) {
         console.log(
           JSON.stringify(
@@ -2244,9 +2226,9 @@ const settings = program
 const ignoreKey = (paths: boolean): "ignorepaths" | "ignorepatterns" =>
   paths ? "ignorepaths" : "ignorepatterns"
 
-const showIgnore = (paths: boolean, json = false): void => {
+const showIgnore = async (paths: boolean, json = false): Promise<void> => {
   const key = ignoreKey(paths)
-  const entries = parseList(readSettings()[key])
+  const entries = parseList((await loadSettings())[key])
   if (json) {
     console.log(JSON.stringify({ key, entries }, null, 2))
     return
@@ -2271,14 +2253,14 @@ const showIgnore = (paths: boolean, json = false): void => {
 // add / remove / set rather than a single --edit: config management wants `set`
 // to be declarative and idempotent, while a person at a terminal wants to nudge
 // one entry without restating the list.
-const applyIgnore = (
+const applyIgnore = async (
   next: string[],
   paths: boolean,
   options: { force?: boolean; apply?: boolean; db?: string },
-): void => {
+): Promise<void> => {
   const key = ignoreKey(paths)
   const dbPath = options.db ?? PCLOUD_DB
-  const current = parseList(readSettings(dbPath)[key])
+  const current = parseList((await loadSettings(dbPath))[key])
 
   if (sameSet(current, next)) {
     ok(`${key} already matches — nothing to do`)
@@ -2320,9 +2302,9 @@ const ignore = settings
   .description("Show the names and paths pCloud Drive refuses to sync")
   .option("--paths", "Operate on ignorepaths rather than ignorepatterns")
   .option("--json", "Output raw JSON")
-  .action((options) => {
+  .action(async (options) => {
     try {
-      showIgnore(options.paths === true, options.json === true)
+      await showIgnore(options.paths === true, options.json === true)
     } catch (error) {
       handleError(error)
     }
@@ -2350,17 +2332,19 @@ ignoreWriteOptions(
     .command("add")
     .description("Add patterns, leaving the rest of the list alone")
     .argument("<patterns...>", "Patterns to add"),
-).action((patterns: string[], options) => {
+).action(async (patterns: string[], options) => {
   try {
     const paths = options.paths === true
-    const current = parseList(readSettings(options.db)[ignoreKey(paths)])
+    const current = parseList(
+      (await loadSettings(options.db))[ignoreKey(paths)],
+    )
     const next = [
       ...current,
       ...patterns.filter(
         (p) => !current.some((c) => c.toLowerCase() === p.toLowerCase()),
       ),
     ]
-    applyIgnore(next, paths, options)
+    await applyIgnore(next, paths, options)
   } catch (error) {
     handleError(error)
   }
@@ -2371,14 +2355,14 @@ ignoreWriteOptions(
     .command("remove")
     .description("Remove patterns, leaving the rest of the list alone")
     .argument("<patterns...>", "Patterns to remove"),
-).action((patterns: string[], options) => {
+).action(async (patterns: string[], options) => {
   try {
     const paths = options.paths === true
     const drop = new Set(patterns.map((p) => p.toLowerCase()))
-    const next = parseList(readSettings(options.db)[ignoreKey(paths)]).filter(
-      (entry) => !drop.has(entry.toLowerCase()),
-    )
-    applyIgnore(next, paths, options)
+    const next = parseList(
+      (await loadSettings(options.db))[ignoreKey(paths)],
+    ).filter((entry) => !drop.has(entry.toLowerCase()))
+    await applyIgnore(next, paths, options)
   } catch (error) {
     handleError(error)
   }
@@ -2389,9 +2373,9 @@ ignoreWriteOptions(
     .command("set")
     .description("Replace the whole list — declarative, for config management")
     .argument("<patterns...>", "The complete list of patterns"),
-).action((patterns: string[], options) => {
+).action(async (patterns: string[], options) => {
   try {
-    applyIgnore(patterns, options.paths === true, options)
+    await applyIgnore(patterns, options.paths === true, options)
   } catch (error) {
     handleError(error)
   }
