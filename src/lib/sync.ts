@@ -7,8 +7,10 @@ import {
   rmSync,
   statSync,
 } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { constants, homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { setTimeout } from "node:timers/promises"
+import { deliverSignals, holdSignals } from "./signals.js"
 
 export const PCLOUD_DB = join(homedir(), ".pcloud", "data.db")
 
@@ -79,6 +81,35 @@ export const snapshot = (dbPath: string = PCLOUD_DB): Snapshot => {
   } catch (error) {
     discard()
     throw error
+  }
+}
+
+// For a one-shot command: reads a snapshot with the stop signals held, so the
+// copy is removed before an interrupt takes effect. The signal is then raised
+// again with no handler, which ends the process as it would have, and before
+// the caller can go on to write anything. `read` must be synchronous.
+export const withSnapshot = async <T>(
+  dbPath: string,
+  read: (snap: Snapshot) => T,
+): Promise<T> => {
+  const held = holdSignals()
+  try {
+    const snap = snapshot(dbPath)
+    try {
+      return read(snap)
+    } finally {
+      snap.close()
+    }
+  } finally {
+    await deliverSignals()
+    held.release()
+    const received = held.received()
+    if (received) {
+      process.kill(process.pid, received)
+      // Delivery is not always immediate, and nothing after this may run.
+      await setTimeout(1000)
+      process.exit(128 + constants.signals[received])
+    }
   }
 }
 

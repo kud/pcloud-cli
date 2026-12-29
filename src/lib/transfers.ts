@@ -1,6 +1,7 @@
 import { constants } from "node:os"
 import type { DatabaseSync } from "node:sqlite"
-import { setImmediate, setTimeout } from "node:timers/promises"
+import { setTimeout } from "node:timers/promises"
+import { deliverSignals, holdSignals } from "./signals.js"
 import { snapshot } from "./sync.js"
 
 // Read-only view of the daemon's task queue. A task is not necessarily a file
@@ -155,37 +156,26 @@ export const parseInterval = (text: string): number => {
   return seconds
 }
 
-const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const
-
 // Calls `show` once, or with an interval until a signal arrives. The pause
-// starts after `show` returns, so refreshes cannot overlap.
-//
-// Holding a signal handler is what protects the temporary copy, which carries
-// the whole database: Node then delivers the signal between turns of the event
-// loop, after the synchronous capture has removed its files, instead of the
-// process dying in the middle of it.
+// starts after `show` returns, so refreshes cannot overlap. The signals are held
+// throughout, which is what protects the temporary copy each capture makes.
 export const runCaptures = async (
   show: () => void,
   intervalSeconds: number | null,
 ): Promise<void> => {
   const controller = new AbortController()
-  let received: NodeJS.Signals | undefined
-  const stop = (signal: NodeJS.Signals): void => {
-    received = signal
-    controller.abort()
-  }
+  const held = holdSignals(() => controller.abort())
   // A closed pipe (`… --watch --json | head -1`) ends the watch too; without
   // this it would go on copying the database for nobody.
   const hangUp = (): void => controller.abort()
 
-  STOP_SIGNALS.forEach((signal) => process.on(signal, stop))
   process.stdout.on("error", hangUp)
   try {
     do {
       show()
-      // A turn of the event loop, so a signal or pipe error raised during the
-      // capture is seen before deciding whether to go on.
-      await setImmediate()
+      // So a signal or pipe error raised during the capture is seen before
+      // deciding whether to go on.
+      await deliverSignals()
       if (intervalSeconds === null || controller.signal.aborted) break
       await setTimeout(intervalSeconds * 1000, undefined, {
         signal: controller.signal,
@@ -194,10 +184,11 @@ export const runCaptures = async (
       })
     } while (!controller.signal.aborted)
   } finally {
-    STOP_SIGNALS.forEach((signal) => process.removeListener(signal, stop))
+    held.release()
     process.stdout.removeListener("error", hangUp)
   }
 
+  const received = held.received()
   // Ctrl-C is how a watch is meant to end; any other interruption is reported
   // the way the shell would have reported it.
   const expected = intervalSeconds !== null && received === "SIGINT"
