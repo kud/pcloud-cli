@@ -138,7 +138,7 @@ const interrupt = (
   }
 }
 
-const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const
+const SIGNALS = ["SIGINT", "SIGTERM"] as const
 const TOKEN = { PCLOUD_ACCESS_TOKEN: "fixture" }
 const db = () => ["--db", database]
 
@@ -203,6 +203,16 @@ describe.each(SIGNALS)("%s while a snapshot is being read", (signal) => {
     },
     30_000,
   )
+})
+
+describe("SIGHUP while a snapshot is being read", () => {
+  it("removes the copy and dies of the signal", () => {
+    const run = interrupt("SIGHUP", ["sync", ...db()])
+
+    expect(run.raised).toBe(true)
+    expect(run.left).toEqual([])
+    expect(run.result.signal).toBe("SIGHUP")
+  }, 30_000)
 })
 
 describe("transfers without --watch", () => {
