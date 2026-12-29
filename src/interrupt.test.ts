@@ -192,6 +192,9 @@ describe.each(SIGNALS)("%s while a snapshot is being read", (signal) => {
       const run = interrupt(signal, ["browse", "--screen", screen], {
         ...TOKEN,
         FAKE_TTY: "1",
+        // Ink leaves the screen alone when it believes it is running in CI.
+        CI: "false",
+        CONTINUOUS_INTEGRATION: "false",
       })
 
       expect(run.raised).toBe(true)
