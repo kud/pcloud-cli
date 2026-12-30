@@ -202,6 +202,20 @@ describe("mutations under --json", () => {
     expect(await run("restore-trash", "7", "--json")).toEqual(FILE)
   })
 
+  it("upload-url emits source, target and the landed file's metadata", async () => {
+    const calls = stubApi({
+      downloadfile: { result: 0, metadata: [FILE] },
+    })
+    expect(
+      await run("upload-url", "https://example.com/notes.md", "42", "--json"),
+    ).toEqual({
+      source: "https://example.com/notes.md",
+      target: "/notes.md",
+      ...FILE,
+    })
+    expect(calls).toEqual(["downloadfile"])
+  })
+
   it("logout reports nothing to remove without stored credentials", async () => {
     expect(await run("logout", "--json")).toEqual({
       revoked: null,

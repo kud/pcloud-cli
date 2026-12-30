@@ -46,6 +46,7 @@ const SURFACE: [command: string, method: string][] = [
   ["publink-folder", "getfolderpublink"],
   ["list-publinks", "listpublinks"],
   ["delete-publink", "deletepublink"],
+  ["upload-url", "downloadfile"],
   ["list-rewind / restore-rewind", "listrewindevents"],
 ]
 
