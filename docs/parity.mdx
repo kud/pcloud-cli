@@ -49,6 +49,7 @@ not offer it.
 | Copy, move, rename, delete a file   | web, desktop | API        | ✅ covered   | `pcloud copy-file`, `move-file`, `rename-file`, `delete-file`           |
 | Copy, move, rename a folder         | web, desktop | unverified | ❌ missing   | The file commands take files only                                       |
 | Upload                              | web, desktop | API        | ✅ covered   | `pcloud upload`, one file at a time; `u` in the browser                 |
+| Remote upload (from a URL)          | web          | API        | ✅ covered   | `pcloud upload-url`, server-side via `downloadfile`                     |
 | Download a file                     | web          | API        | ✅ covered   | `pcloud download`, `pcloud get-link`                                    |
 | Download several items as a ZIP     | web          | API        | ✅ covered   | `pcloud zip`; needs at least one file, folders join with `--folder`     |
 | Checksums                           | —            | API        | ✅ covered   | `pcloud checksum`                                                       |
